@@ -6,6 +6,13 @@ A Cyclop-inspired, expandable **MacBook-style top-edge notch** for **Fedora 45 W
 
 > Status: working source, tests and packaging recipes. The repository was developed in a non-GNOME Linux sandbox. **A live Fedora 45/GNOME 51 session is still required for the acceptance checklist in [docs/TESTING.md](docs/TESTING.md). Do not interpret static checks as a live desktop certification.** See [docs/VALIDATION.md](docs/VALIDATION.md) for the exact local checks.
 
+## What changed in build 24
+
+- **Home calendar + next event.** Home now shows a compact month calendar under the clock (‹ › month navigation, month title returns to today, today pill-highlighted, locale week-start respected) and, when available, the next upcoming calendar event read from GNOME Shell's own CalendarServer — created lazily when Home is shown, event-driven, no polling. Both hide gracefully when disabled or when the reserved page height is too small.
+- **Closed-notch status wings.** Do Not Disturb, VPN and low-battery indicators flank the idle clock (which stays centered), from event-driven sources only: GNOME notifications/NetworkManager signals and the existing UPower state.
+- **Symmetric battery cues.** Charge-complete and low-battery crossings now use the same sub-two-second closed-notch badge as plug-in charging.
+- New settings: `home-calendar`, `home-next-event`, `closed-status-wings` (all on by default).
+
 ## What changed in build 23
 
 - **Fixed notch visibility after GNOME Activities Overview (`Main.overview`).** GNOME 51 starts in Overview and emits `hiding` before `Main.overview.visible` becomes `false`. Listening to `Main.overview` `'hidden'` in addition to `'hiding'` and checking `Main.overview.visibleTarget ?? Main.overview.visible` ensures the notch reappears immediately after leaving Overview so `allowed` / `visible` and System diagnostics activate properly. Also fixed `GLib.Variant("(s)", ...)` in `notch-doctor` for PyGObject 3.58.
@@ -48,11 +55,11 @@ Inspired by [akalikbergenov/cyclop](https://github.com/akalikbergenov/cyclop). N
 
 | Page | Included behavior |
 |---|---|
-| Home | Large local clock and a quiet date line. Nothing else. |
+| Home | Large local clock, quiet date line, next upcoming event (when calendars exist), and a compact month calendar with ‹ › navigation. |
 | Alerts | Ordinary GNOME banners become compact in-notch peeks with native actions; full Alerts page keeps a real card count, compact expandable bodies and dismiss-all. Critical alerts keep the native banner path. Routing respects GNOME DND/app policy and is reversible. |
 | System | 2×2 metric tiles: CPU utilization, RAM used/total, UPower battery percentage/state, default-interface download/upload rates. Quick actions: Do Not Disturb, Night Light, Dark Mode. |
 
-Closed notch: idle time sits where the GNOME clock used to be. Plugging in the charger briefly shows a green charging badge. Click a peek or the Alerts tab for the full notification list. Click the notch, hover over it, or press **Super + `** (the key above Tab on a US keyboard). Press Escape or click outside to collapse it.
+Closed notch: idle time sits where the GNOME clock used to be, flanked by status wings — a bell-off icon while Do Not Disturb is on, a lock while a VPN is connected, and an amber percentage at low battery — all event-driven, nothing polled. Plugging in the charger, reaching a full charge, or crossing into low battery briefly shows a badge. Click a peek or the Alerts tab for the full notification list. Click the notch, hover over it, or press **Super + `** (the key above Tab on a US keyboard). Press Escape or click outside to collapse it.
 
 ## Design notes
 
@@ -73,7 +80,7 @@ Run this in your Fedora desktop terminal (as your normal user, **not** with `sud
 curl -fsSL https://raw.githubusercontent.com/pavit12301611/notch/refs/heads/main/scripts/bootstrap.sh | bash -s -- --with-deps
 ```
 
-This downloads the complete source snapshot over HTTPS, installs Fedora dependencies, and installs Notch for your user. The dependency step prompts for your sudo password in the terminal. Temporary download files are removed afterwards. By default `bootstrap.sh` tracks `main` (build 23 once merged). To target a specific tag, branch, or commit SHA, set `NOTCH_REF=<ref>` on the `bash` side of the pipe, not only on `curl`.
+This downloads the complete source snapshot over HTTPS, installs Fedora dependencies, and installs Notch for your user. The dependency step prompts for your sudo password in the terminal. Temporary download files are removed afterwards. By default `bootstrap.sh` tracks `main` (build 24 once merged). To target a specific tag, branch, or commit SHA, set `NOTCH_REF=<ref>` on the `bash` side of the pipe, not only on `curl`.
 
 If you prefer to inspect the bootstrap before running it:
 
@@ -153,7 +160,8 @@ Open **Notch Settings** from the app grid, or run `notch-settings`. The extensio
 |---|---|
 | Placement | `placement`, `monitor-index`, `horizontal-offset`, `floating-margin`, `reserve-space` |
 | Shape | `collapsed-width`, `collapsed-height`, `expanded-width`, `expanded-height`, `corner-radius`, `adaptive-corners`, `match-panel-height`, `notch-scale`, `opacity` |
-| Closed behavior | `replace-panel-clock`, `idle-clock` |
+| Closed behavior | `replace-panel-clock`, `idle-clock`, `closed-status-wings` |
+| Home | `home-calendar`, `home-next-event` |
 | Notifications | `notifications-in-notch`, `auto-open-notifications`, `peek-duration-ms` |
 | Motion | `animations`, `animation-profile`, `open-animation-ms`, `close-animation-ms` |
 | Opening/hiding | `open-on-hover`, `hover-delay-ms`, `auto-hide-ms`, `hide-on-fullscreen`, `hide-in-overview` |

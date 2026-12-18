@@ -1,6 +1,6 @@
 Name:           notch
 Version:        0.1.0
-Release:        7%{?dist}
+Release:        8%{?dist}
 Summary:        Native GNOME notch with notifications and system status
 License:        GPL-3.0-or-later
 URL:            https://github.com/pavit12301611/notch
@@ -52,6 +52,14 @@ glib-compile-schemas %{buildroot}%{_datadir}/gnome-shell/extensions/notch@pavit1
 %{_datadir}/icons/hicolor/scalable/apps/io.github.pavit12301611.Notch.svg
 
 %changelog
+* Fri Dec 18 2026 Notch contributors <noreply@github.com> - 0.1.0-8
+- Add a Home month calendar (locale week start, today highlight) and a lazy,
+  event-driven next-event line from org.gnome.Shell.CalendarServer.
+- Add closed-notch status wings (Do Not Disturb, VPN, low battery) from
+  event-driven GSettings/NetworkManager/UPower state; nothing polls.
+- Add charge-complete and low-battery closed-notch badge cues.
+- Build 24.
+
 * Tue Nov 10 2026 Notch contributors <noreply@github.com> - 0.1.0-7
 - Restore notch visibility after exiting GNOME Activities Overview by listening
   to Main.overview 'hidden' in addition to 'hiding' and reading visibleTarget

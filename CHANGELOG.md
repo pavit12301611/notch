@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### v24 — Home month calendar with next event, closed-notch status wings
+
+- Home gains a compact month calendar: prev/next month buttons, the month
+  title button returns to the current month, today is pill-highlighted, and
+  the grid follows the `org.gnome.desktop.calendar` week-start setting
+  (`Shell.util_get_week_start()` fallback). The grid is pure local-date math
+  in `model.js` (`calendarMonth`, `shiftCalendarMonth`, `rotatedWeekdays`),
+  rebuilt only when the displayed month, today, or week start changes. It is
+  hidden automatically when the reserved page height cannot fit it, and the
+  Home page height falls back to the compact 220 px clock-only height when
+  `home-calendar` is off.
+- Optional next-event line under the date (`home-next-event`), read from
+  GNOME Shell's own `org.gnome.Shell.CalendarServer` — the service behind
+  the panel calendar — via a new lazy `CalendarEvents` source: created only
+  when Home is first shown, event-driven (`EventsAddedOrUpdated` /
+  `EventsRemoved` / `ClientDisappeared`, recurring-parent handling mirrors
+  Shell's `DBusEventSource`), requesting a wide ±6-week window and silently
+  hidden when the server has no calendars or is unavailable. No polling.
+- Closed notch gains status wings (`closed-status-wings`): equal expanding
+  slots flank the idle clock so it stays centered — Do Not Disturb (bell-off
+  icon, notifications GSettings), VPN (new bundled lock icon, NetworkManager
+  active connections arriving at the activated state), and low battery
+  (amber percentage at ≤20% while discharging). Selection is the pure
+  `closedWings()` model; sources are the event-driven `Presence` watcher
+  (one GSettings signal + NetworkManager `g-properties-changed` proxies, no
+  timers) and the existing always-on UPower battery state. Wings render only
+  beside a visible idle clock. Mic/camera/screencast indicators are not
+  included: GNOME exposes no stable Shell 46–51 API for them yet.
+- Battery cues become symmetric: the closed-notch badge now also fires on
+  charge-complete (UPower discharging/charging → fully charged) and on
+  crossing into low battery, reusing the charging badge's sub-2-second
+  animation (`showClosedBadge` core, charging kept as the
+  `showChargingBadge` wrapper). First samples never cue.
+- Schema: `home-calendar`, `home-next-event`, `closed-status-wings` (all
+  default true), exposed in both `prefs.js` and `notch-settings` and enabled
+  by the MacBook preset. `GetState` now reports `homeCalendar` and the
+  active `closedWings` ids. Build 24.
+
 ### v23 — fix Overview exit visibility and `notch-doctor` Variant call
 
 - Connect `Main.overview` `'hidden'` signal in addition to `'showing'` and

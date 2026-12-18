@@ -77,6 +77,9 @@ export default class NotchPreferences extends ExtensionPreferences {
             settings.set_double('opacity', 1.0);
             settings.set_boolean('replace-panel-clock', true);
             settings.set_boolean('idle-clock', true);
+            settings.set_boolean('home-calendar', true);
+            settings.set_boolean('home-next-event', true);
+            settings.set_boolean('closed-status-wings', true);
             settings.set_boolean('notifications-in-notch', true);
             settings.set_boolean('auto-open-notifications', true);
             settings.set_boolean('animations', true);
@@ -136,6 +139,11 @@ export default class NotchPreferences extends ExtensionPreferences {
             'The default is a top-edge notch, not a floating Dynamic Island.');
         addSwitch(macbook, 'replace-panel-clock', 'Replace top-bar date & time');
         addSwitch(macbook, 'idle-clock', 'Show time when idle');
+        addSwitch(macbook, 'home-calendar', 'Month calendar on Home');
+        addSwitch(macbook, 'home-next-event', 'Next event on Home',
+            'From the GNOME Shell calendar server, when Home is shown');
+        addSwitch(macbook, 'closed-status-wings', 'Status wings when closed',
+            'Do Not Disturb, VPN and low-battery icons beside the idle clock');
         addSwitch(macbook, 'notifications-in-notch', 'Show notifications in the notch');
         addSwitch(macbook, 'auto-open-notifications', 'Compact notification peeks');
         addSpin(macbook, 'peek-duration-ms', 'Peek duration (ms)', 2000, 15000, 500);

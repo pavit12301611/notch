@@ -5,7 +5,10 @@ import {contentLayout, headerMode, headerLayout, statColumns, availableOpenSize}
 import {SpringValue, SpringGeometry, SPRING_PROFILES, easeOutCubic} from '../../extension/lib/spring.js';
 import {NotificationBridge} from '../../extension/lib/notifications.js';
 import {cpuSample, memorySample, networkSample, defaultRouteInterface,
-    formatBytes, plainText, previewText, countNotifications, chargingStarted} from '../../extension/lib/model.js';
+    formatBytes, plainText, previewText, countNotifications, chargingStarted,
+    chargeComplete, lowBatteryCrossed, LOW_BATTERY_PERCENT, closedWings,
+    calendarMonth, shiftCalendarMonth, rotatedWeekdays, isoDay,
+    nextCalendarEvent} from '../../extension/lib/model.js';
 
 const monitor = {x: 0, y: 0, width: 1920, height: 1080};
 const options = {collapsedWidth: 240, collapsedHeight: 34, expandedWidth: 720, expandedHeight: 440,
@@ -39,6 +42,74 @@ test('charging badge triggers only on a real plug-in transition', () => {
     assert.equal(chargingStarted(battery(2), battery(2)), false);
     assert.equal(chargingStarted({available: false, state: 2}, battery(1)), false);
     assert.equal(chargingStarted(battery(2), {available: false, state: 1}), false);
+});
+
+test('battery cues fire once on charge-complete and low-battery crossings', () => {
+    const battery = (state, percent) => ({available: true, state, percent});
+    assert.equal(chargeComplete(null, battery(4, 100)), false);
+    assert.equal(chargeComplete(battery(1, 99), battery(4, 100)), true);
+    assert.equal(chargeComplete(battery(5, 98), battery(4, 100)), true);
+    assert.equal(chargeComplete(battery(4, 100), battery(4, 100)), false);
+    assert.equal(chargeComplete(battery(2, 50), battery(4, 90)), false);
+    assert.equal(lowBatteryCrossed(battery(2, 25), battery(2, 20)), true);
+    assert.equal(lowBatteryCrossed(battery(2, 21), battery(6, 19)), true);
+    assert.equal(lowBatteryCrossed(battery(2, 20), battery(2, 19)), false);
+    assert.equal(lowBatteryCrossed(battery(2, 30), battery(1, 19)), false);
+    assert.equal(lowBatteryCrossed(null, battery(2, 10)), false);
+    assert.equal(lowBatteryCrossed(battery(2, 30), {available: false, state: 2, percent: 10}), false);
+    assert.equal(LOW_BATTERY_PERCENT, 20);
+});
+
+test('closed wings select DND, VPN and low battery only beside a visible clock', () => {
+    const battery = (state, percent) => ({available: true, state, percent});
+    assert.deepEqual(closedWings(), {left: [], right: []});
+    assert.deepEqual(closedWings({idleClock: false, dnd: true, vpn: true, battery: battery(2, 10)}),
+        {left: [], right: []});
+    const both = closedWings({dnd: true, vpn: true, battery: battery(2, 18)});
+    assert.deepEqual(both.left.map(wing => wing.id), ['dnd', 'vpn']);
+    assert.equal(both.right[0].text, '18%');
+    assert.equal(closedWings({battery: battery(1, 10)}).right.length, 0);
+    assert.equal(closedWings({battery: battery(2, 21)}).right.length, 0);
+    assert.equal(closedWings({battery: {available: false, state: 2, percent: 5}}).right.length, 0);
+});
+
+test('calendar grids pad adjacent months, flag today and roll months over years', () => {
+    // Feb 2024 is a leap month starting on a Thursday.
+    const feb = calendarMonth(2024, 1, 1, '2024-02-14');
+    assert.equal(feb.weeks.length, 5);
+    assert.deepEqual(feb.weeks[0].slice(0, 3).map(cell => cell.iso),
+        ['2024-01-29', '2024-01-30', '2024-01-31']);
+    assert.equal(feb.weeks[0][0].inMonth, false);
+    const today = feb.weeks.flat().find(cell => cell.isToday);
+    assert.equal(today.iso, '2024-02-14');
+    assert.equal(today.day, 14);
+    assert.equal(feb.weeks.flat().filter(cell => cell.inMonth).length, 29);
+    assert.equal(calendarMonth(2024, 1, 0).weeks[0][0].iso, '2024-01-28');
+    assert.deepEqual(shiftCalendarMonth(2024, 11, 1), {year: 2025, month: 0});
+    assert.deepEqual(shiftCalendarMonth(2024, 0, -1), {year: 2023, month: 11});
+    assert.deepEqual(rotatedWeekdays(1), [1, 2, 3, 4, 5, 6, 0]);
+    assert.deepEqual(rotatedWeekdays(0), [0, 1, 2, 3, 4, 5, 6]);
+    assert.equal(isoDay(2024, 0, 5), '2024-01-05');
+});
+
+test('next event picks the ongoing or nearest upcoming event', () => {
+    const events = [
+        {summary: 'Past', start: 100, end: 200},
+        {summary: 'Later', start: 1000, end: 1100},
+        {summary: 'Ongoing', start: 400, end: 600},
+    ];
+    assert.equal(nextCalendarEvent(events, 500).summary, 'Ongoing');
+    assert.equal(nextCalendarEvent(events, 700).summary, 'Later');
+    assert.equal(nextCalendarEvent(events, 2000), null);
+    assert.equal(nextCalendarEvent(null, 0), null);
+    assert.equal(nextCalendarEvent([{summary: 'Bad', start: NaN, end: 5}], 0), null);
+});
+
+test('home page height follows the calendar setting', () => {
+    const mac = {...options, placement: 'panel', collapsedWidth: 185,
+        expandedWidth: 640, expandedHeight: 480, tab: 'home'};
+    assert.equal(notchGeometry(monitor, mac, true).height, PAGE_SIZES.home.height);
+    assert.equal(notchGeometry(monitor, {...mac, homeCalendar: false}, true).height, 220);
 });
 
 test('header budget keeps settings and close inside the notch', () => {

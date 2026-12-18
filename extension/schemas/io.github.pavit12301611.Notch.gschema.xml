@@ -55,6 +55,17 @@
     <key name="idle-clock" type="b">
       <default>true</default><summary>Show the local time in the collapsed notch when idle</summary>
     </key>
+    <key name="home-calendar" type="b">
+      <default>true</default><summary>Show a month calendar on the Home page</summary>
+    </key>
+    <key name="home-next-event" type="b">
+      <default>true</default><summary>Show the next calendar event on the Home page</summary>
+      <description>Read from the GNOME Shell calendar server (org.gnome.Shell.CalendarServer) when Home is shown; hidden when it has no calendars.</description>
+    </key>
+    <key name="closed-status-wings" type="b">
+      <default>true</default><summary>Show status indicators beside the closed-notch clock</summary>
+      <description>Do Not Disturb, VPN and low-battery indicators flanking the idle clock. Event-driven only; nothing is polled.</description>
+    </key>
     <key name="notifications-in-notch" type="b">
       <default>true</default><summary>Route notification banners into the notch instead of the top-center banner</summary>
     </key>

@@ -16,7 +16,7 @@ class ProjectTests(unittest.TestCase):
         metadata = json.loads((ROOT / "extension/metadata.json").read_text())
         self.assertEqual(metadata["uuid"], UUID)
         self.assertEqual(metadata["settings-schema"], APP_ID)
-        self.assertEqual(metadata["version"], 23)
+        self.assertEqual(metadata["version"], 24)
         self.assertIn("51", metadata["shell-version"])
         self.assertIn("46", metadata["shell-version"])
         schema = ET.parse(ROOT / "extension/schemas" / f"{APP_ID}.gschema.xml").getroot()
@@ -288,6 +288,30 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("this.setTimer('chargeBadgeTimer', 1640", view)
         self.assertIn("duration: this.motionDuration(120)", view)
         self.assertIn("this.mode !== 'closed'", view)
+
+    def test_build24_calendar_wings_and_cues_contract(self):
+        view = (ROOT / "extension/lib/view.js").read_text()
+        model = (ROOT / "extension/lib/model.js").read_text()
+        presence = (ROOT / "extension/lib/presence.js").read_text()
+        events = (ROOT / "extension/lib/events.js").read_text()
+        for name in ("calendarMonth", "shiftCalendarMonth", "closedWings",
+                     "chargeComplete", "lowBatteryCrossed", "nextCalendarEvent"):
+            self.assertIn(name, model)
+        self.assertIn("buildCalendar", view)
+        self.assertIn("updateWings", view)
+        self.assertIn("showBatteryCue", view)
+        self.assertIn("org.freedesktop.NetworkManager", presence)
+        self.assertIn("org.gnome.Shell.CalendarServer", events)
+        self.assertIn("SetTimeRange", events)
+        # Wings and next-event are event-driven: neither source may poll.
+        self.assertNotIn("timeout_add", presence)
+        self.assertNotIn("timeout_add", events)
+        self.assertTrue((ROOT / "extension/icons/network-vpn-symbolic.svg").is_file())
+        schema = ET.parse(ROOT / "extension/schemas" / f"{APP_ID}.gschema.xml").getroot()
+        keys = {key.attrib["name"]: key for key in schema.findall(".//key")}
+        for name in ("home-calendar", "home-next-event", "closed-status-wings"):
+            self.assertIn(name, keys)
+            self.assertEqual(keys[name].find("default").text, "true")
 
     def test_templates_are_fully_substituted(self):
         with tempfile.TemporaryDirectory() as temp:

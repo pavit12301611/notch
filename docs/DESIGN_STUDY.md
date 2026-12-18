@@ -20,6 +20,8 @@ Pinned references inspected on 2026-10-30:
   uses St CSS bottom radii.
 - **Closed state:** match the GNOME panel height by default, base width 185
   logical px, centered idle clock. Hover adds a restrained 12×4 px affordance.
+  Event-driven status wings (Do Not Disturb, VPN, low battery) flank the clock
+  in equal expanding slots so it never leaves center; nothing behind them polls.
 - **Opening:** top edge stays pinned; width/height/radii move together with a
   damped spring. Open pages size to their content instead of forcing every
   page into one large utility window.
@@ -32,7 +34,9 @@ Pinned references inspected on 2026-10-30:
   explicit click, not an automatic full-window interruption.
 - **Three pages only:** Home, Alerts, System. Clipboard history and the file
   shelf were removed in build 18, and Music/MPRIS was removed in build 21; no
-  drop target, helper daemon, media player or pagination remains.
+  drop target, helper daemon, media player or pagination remains. Home is the
+  one page that grew content in build 24: a compact month calendar plus the
+  next upcoming event when calendars exist, still a centered natural block.
 - **Hierarchy and depth:** primary values/titles are large; labels and secondary
   details are smaller and muted. Layered dark cards, subtle borders and inset
   highlights separate content from the black notch body. Decorative headings,
