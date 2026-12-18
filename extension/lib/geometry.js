@@ -4,10 +4,13 @@ export {clamp};
 /** Fixed, centered page budgets. Only Alerts owns a scroll view; the other
  * pages are natural-height centered blocks. */
 export const PAGE_SIZES = Object.freeze({
-    home: {width: 640, height: 220},
+    // Home grows to fit the clock, next-event line and month calendar; with
+    // the calendar disabled it falls back to the compact clock-only height.
+    home: {width: 640, height: 410},
     notifications: {width: 640, height: 380},
     system: {width: 640, height: 360},
 });
+const HOME_CLOCK_ONLY_HEIGHT = 220;
 
 export function surfaceRadii(mode, options = {}) {
     const scale = (options.cssScale ?? 1) * (options.layoutScale ?? 1);
@@ -38,7 +41,9 @@ export function notchGeometry(monitor, options, expanded = false, mode = null) {
         const narrowBoost = effectiveWidth < 420 ? 80 : 0;
         const veryNarrowBoost = effectiveWidth < 340 ? 160 : 0;
         const statusExtra = Math.max(0, options.statusExtra ?? 0);
-        height = Math.min(page.height * scale, (options.expandedHeight ?? 480) * scale, available.height) +
+        const pageHeight = options.tab === 'home' && options.homeCalendar === false ?
+            HOME_CLOCK_ONLY_HEIGHT : page.height;
+        height = Math.min(pageHeight * scale, (options.expandedHeight ?? 480) * scale, available.height) +
             (narrowBoost + veryNarrowBoost + statusExtra) * scale;
         height = Math.min(height, available.height);
     } else if (state === 'peek') {

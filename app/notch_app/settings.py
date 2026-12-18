@@ -195,6 +195,9 @@ class SettingsApplication(Adw.Application):
         self.settings.set_double("opacity", 1.0)
         self.settings.set_boolean("replace-panel-clock", True)
         self.settings.set_boolean("idle-clock", True)
+        self.settings.set_boolean("home-calendar", True)
+        self.settings.set_boolean("home-next-event", True)
+        self.settings.set_boolean("closed-status-wings", True)
         self.settings.set_boolean("notifications-in-notch", True)
         self.settings.set_boolean("auto-open-notifications", True)
         self.settings.set_boolean("animations", True)
@@ -211,6 +214,19 @@ class SettingsApplication(Adw.Application):
         )
         self.switch(macbook, "replace-panel-clock", "Replace top-bar date & time")
         self.switch(macbook, "idle-clock", "Show time when idle")
+        self.switch(macbook, "home-calendar", "Month calendar on Home")
+        self.switch(
+            macbook,
+            "home-next-event",
+            "Next event on Home",
+            "From the GNOME Shell calendar server, when Home is shown",
+        )
+        self.switch(
+            macbook,
+            "closed-status-wings",
+            "Status wings when closed",
+            "Do Not Disturb, VPN and low-battery icons beside the idle clock",
+        )
         self.switch(macbook, "notifications-in-notch", "Show notifications in the notch")
         self.switch(macbook, "auto-open-notifications", "Compact notification peeks")
         self.spin(macbook, "peek-duration-ms", "Peek duration", 2000, 15000, 500, "Milliseconds")

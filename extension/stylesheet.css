@@ -24,6 +24,9 @@
 .notch-summary-clock { font-size: 1em; font-weight: 600; color: #f5f5f7; }
 .notch-charge-badge { spacing: 6px; }
 .notch-charge-label { color: #30d158; font-size: 0.95em; font-weight: 600; }
+.notch-charge-label-warn { color: #ffd60a; }
+.notch-wing-box { spacing: 5px; }
+.notch-wing-text { color: #ffd60a; font-size: 0.85em; font-weight: 700; }
 
 /* Open chrome: equal fixed gutters keep the tab rail centered on every page. */
 .notch-content { background-color: transparent; padding: 0; spacing: 0; }
@@ -106,6 +109,29 @@
 .notch-home-page { spacing: 8px; }
 .notch-home-clock { font-size: 3em; font-weight: 700; color: #f5f5f7; }
 .notch-home-date { color: #98989d; font-size: 0.95em; }
+.notch-home-next-event { color: #c7c7cc; font-size: 0.9em; font-weight: 600; }
+
+/* Home month calendar: compact fixed cells, today carries the pill. */
+.notch-calendar { spacing: 6px; }
+.notch-calendar-header { spacing: 8px; }
+.notch-cal-nav { padding: 2px 9px; font-size: 1em; }
+.notch-cal-month {
+  padding: 3px 12px;
+  font-size: 0.95em;
+  font-weight: 700;
+  color: #f5f5f7;
+  border-radius: 9px;
+}
+.notch-calendar-weekdays, .notch-calendar-weeks, .notch-calendar-week { spacing: 2px; }
+.notch-cal-weekday { color: #8e8e93; font-size: 0.75em; font-weight: 700; }
+.notch-cal-day { color: #e8e8ea; font-size: 0.85em; }
+.notch-cal-other { color: #5f5f63; }
+.notch-cal-today {
+  background-color: rgba(255,255,255,0.16);
+  color: #ffffff;
+  font-weight: 700;
+  border-radius: 10px;
+}
 .notch-card, .notch-notification { transition-duration: 150ms; }
 .notch-card {
   background-color: #17171a;

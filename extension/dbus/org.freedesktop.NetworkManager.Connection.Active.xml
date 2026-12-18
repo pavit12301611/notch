@@ -1,0 +1,7 @@
+<node>
+  <interface name="org.freedesktop.NetworkManager.Connection.Active">
+    <property name="Connection" type="o" access="read"/>
+    <property name="Vpn" type="b" access="read"/>
+    <property name="State" type="u" access="read"/>
+  </interface>
+</node>

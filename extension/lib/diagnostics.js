@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {cpuSample, memorySample, networkSample, defaultRouteInterface, chargingStarted} from './model.js';
+import {cpuSample, memorySample, networkSample, defaultRouteInterface, chargingStarted,
+    chargeComplete, lowBatteryCrossed} from './model.js';
 import {newProxy, errorMessage} from './dbus.js';
 
 function read(path) {
@@ -21,10 +22,11 @@ function read(path) {
 
 /** No worker process and no sampling while the System page is hidden. */
 export class Diagnostics {
-    constructor(directory, onUpdate, onChargeStart = null) {
+    constructor(directory, onUpdate, onChargeStart = null, onBatteryCue = null) {
         this.directory = directory;
         this.onUpdate = onUpdate;
         this.onChargeStart = onChargeStart;
+        this.onBatteryCue = onBatteryCue;
         this._batteryInitialized = false;
         this.cancellable = new Gio.Cancellable();
         this.dead = false;
@@ -55,9 +57,13 @@ export class Diagnostics {
         const next = {available: !!p && p.Type === 2 && !!p.IsPresent,
             percent: p?.Percentage ?? null, state: p?.State ?? 0, watts: p?.EnergyRate ?? null};
         const started = this._batteryInitialized && chargingStarted(previous, next);
+        const completed = this._batteryInitialized && chargeComplete(previous, next);
+        const low = this._batteryInitialized && lowBatteryCrossed(previous, next);
         this.battery = next;
         this._batteryInitialized = true;
         if (started) this.onChargeStart?.(next);
+        if (completed) this.onBatteryCue?.('charge-complete', next);
+        if (low) this.onBatteryCue?.('low-battery', next);
         this.onUpdate();
     }
 

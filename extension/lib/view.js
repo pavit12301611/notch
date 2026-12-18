@@ -3,6 +3,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import GnomeDesktop from 'gi://GnomeDesktop?version=4.0';
+import Shell from 'gi://Shell';
+import GDesktopEnums from 'gi://GDesktopEnums';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Urgency} from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -11,12 +13,15 @@ import {notchGeometry, containsPoint} from './geometry.js';
 import {contentLayout, headerLayout} from './layout.js';
 import {NotificationBridge} from './notifications.js';
 import {QuickActions} from './actions.js';
+import {Presence} from './presence.js';
+import {CalendarEvents} from './events.js';
 import {SpringGeometry, SPRING_PROFILES, easeOutCubic, interpolateGeometry} from './spring.js';
 import {NotchSurface} from './surface.js';
 import {box, button, icon, sourceIcon, emptyState, label, wrapLabel, pageBox, setText,
-    setSensitive, setBoxOrientation} from './widgets.js';
+    setSensitive, setBoxOrientation, setIconSource} from './widgets.js';
 import {setIconDirectory} from './icons.js';
-import {formatBytes, plainText, previewText, countNotifications} from './model.js';
+import {formatBytes, plainText, previewText, countNotifications, calendarMonth,
+    shiftCalendarMonth, rotatedWeekdays, isoDay, closedWings} from './model.js';
 
 /** GNOME Shell 51 exposes St.ReducedMotion; older shells only have enable-animations. */
 function systemMotionEnabled() {
@@ -62,13 +67,29 @@ export class NotchView {
         this._animationWatchdog = 0;
         this._appliedGeometryKey = '';
         this._adaptSignature = '';
+        this._wingSignature = '';
+        this._currentWings = {left: [], right: []};
+        this._calendarView = null;
+        this._calendarKey = '';
+        this.calendarEvents = null;
         this.peekNotification = null;
         this._expandedNotifications = new WeakSet();
         this.clockHidden = false;
         this.options = this.readOptions();
         this.diagnostics = new Diagnostics(this.directory, () => this.updateSystem(),
-            battery => this.showChargingBadge(battery));
+            battery => this.showChargingBadge(battery),
+            (kind, battery) => this.showBatteryCue(kind, battery));
         this.actions = new QuickActions(this.settings, () => this.updateActions());
+        this.presence = new Presence(this.directory, () => this.updateWings());
+        this.calendarSettings = null;
+        try {
+            const source = Gio.SettingsSchemaSource.get_default();
+            if (source.lookup('org.gnome.desktop.calendar', true)) {
+                this.calendarSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.calendar'});
+                this.calendarSettings.connectObject('changed::week-start-day',
+                    () => this.updateCalendar(true), this);
+            }
+        } catch { /* week start falls back to Shell.util_get_week_start() */ }
         this.clock = new GnomeDesktop.WallClock();
         this.clock.connectObject('notify::clock', () => this.updateClock(), this);
         this.interfaceSettings.connectObject('changed::text-scaling-factor', () => this.relayout('resize'), this);
@@ -85,6 +106,7 @@ export class NotchView {
         this.updateNotificationCount();
         this.settings.connectObject('changed', (_settings, key) => this.settingChanged(key), this);
         this.diagnostics.start();
+        this.presence.setEnabled(this.settings.get_boolean('closed-status-wings'));
         this.updateClock();
         this.selectTab('home', false);
         this.relayout('resize', true);
@@ -115,6 +137,7 @@ export class NotchView {
             horizontalOffset: this.settings.get_int('horizontal-offset'),
             panelHeight: Main.layoutManager.panelBox.height || Math.round(32 * cssScale),
             opacity: this.settings.get_double('opacity'),
+            homeCalendar: this.settings.get_boolean('home-calendar'),
             tab: this.tab,
             hovered: this.hovered && this.mode === 'closed',
             statusExtra: this.statusBar?.visible ? 72 : 0,
@@ -145,12 +168,25 @@ export class NotchView {
         const closedRow = box(false, 'notch-closed-row', 8);
         closedRow.y_expand = true;
         closedRow.y_align = Clutter.ActorAlign.CENTER;
+        // Status wings flank the clock. Both wing slots expand equally so
+        // the clock stays centered no matter which indicators are present;
+        // the right slot end-aligns its content inside its equal share.
+        this.wingLeft = box(false, 'notch-wing-box', 5);
+        this.wingLeft.x_expand = true;
+        this.wingLeft.x_align = Clutter.ActorAlign.START;
+        closedRow.add_child(this.wingLeft);
         const clockBox = box(false, 'notch-clock-box', 5);
-        clockBox.x_expand = true;
+        clockBox.x_expand = false;
         clockBox.x_align = Clutter.ActorAlign.CENTER;
         this.summaryClock = label('', 'notch-summary-clock');
         clockBox.add_child(this.summaryClock);
         closedRow.add_child(clockBox);
+        this.wingRight = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
+        this._wingRightBox = box(false, 'notch-wing-box', 5);
+        this._wingRightBox.x_align = Clutter.ActorAlign.END;
+        this._wingRightBox.y_align = Clutter.ActorAlign.CENTER;
+        this.wingRight.add_child(this._wingRightBox);
+        closedRow.add_child(this.wingRight);
         this.pill.set_child(closedRow);
         this.pill.connect('clicked', () => {
             if (this.mode === 'peek') this.openNotifications();
@@ -286,9 +322,137 @@ export class NotchView {
         const page = pageBox('notch-home-page', 8);
         this.homeClock = label('', 'notch-home-clock');
         this.homeDate = label('', 'notch-home-date');
+        this.homeNextEvent = label('', 'notch-home-next-event');
+        this.homeNextEvent.visible = false;
+        this.calendarBox = this.buildCalendar();
         page.add_child(this.homeClock);
         page.add_child(this.homeDate);
+        page.add_child(this.homeNextEvent);
+        page.add_child(this.calendarBox);
         return page;
+    }
+
+    buildCalendar() {
+        const calendar = box(true, 'notch-calendar', 6);
+        calendar.x_align = Clutter.ActorAlign.CENTER;
+        const header = box(false, 'notch-calendar-header', 8);
+        header.x_align = Clutter.ActorAlign.CENTER;
+        header.add_child(button({text: '‹', style: 'notch-small-button notch-cal-nav',
+            accessibleName: 'Previous month', onClick: () => this.shiftCalendar(-1)}));
+        this.calendarMonthButton = button({text: 'Calendar', style: 'notch-small-button notch-cal-month',
+            accessibleName: 'Go to current month',
+            onClick: () => { this._calendarView = null; this.updateCalendar(true); }});
+        header.add_child(this.calendarMonthButton);
+        header.add_child(button({text: '›', style: 'notch-small-button notch-cal-nav',
+            accessibleName: 'Next month', onClick: () => this.shiftCalendar(1)}));
+        calendar.add_child(header);
+        this.calendarWeekdays = box(false, 'notch-calendar-weekdays', 2);
+        this.calendarWeekdays.x_align = Clutter.ActorAlign.CENTER;
+        this._calWeekdayLabels = [];
+        for (let i = 0; i < 7; i++) {
+            const dayLabel = label('', 'notch-cal-weekday');
+            dayLabel.set_size(30, 18);
+            this.calendarWeekdays.add_child(dayLabel);
+            this._calWeekdayLabels.push(dayLabel);
+        }
+        calendar.add_child(this.calendarWeekdays);
+        this.calendarWeeks = box(true, 'notch-calendar-weeks', 2);
+        this.calendarWeeks.x_align = Clutter.ActorAlign.CENTER;
+        calendar.add_child(this.calendarWeeks);
+        return calendar;
+    }
+
+    shiftCalendar(delta) {
+        const now = new Date();
+        const view = this._calendarView ?? {year: now.getFullYear(), month: now.getMonth()};
+        this._calendarView = shiftCalendarMonth(view.year, view.month, delta);
+        this.updateCalendar(true);
+    }
+
+    _calendarWeekStart() {
+        try {
+            if (this.calendarSettings) {
+                const value = this.calendarSettings.get_enum('week-start-day');
+                if (value !== GDesktopEnums.Weekday.DEFAULT) return value % 7;
+            }
+            return Shell.util_get_week_start();
+        } catch { return 1; }
+    }
+
+    updateCalendar(force = false) {
+        if (this.dead || !this.calendarWeeks) return;
+        const now = new Date();
+        const todayISO = isoDay(now.getFullYear(), now.getMonth(), now.getDate());
+        const view = this._calendarView ?? {year: now.getFullYear(), month: now.getMonth()};
+        const firstDay = this._calendarWeekStart();
+        const key = `${view.year}-${view.month}-${todayISO}-${firstDay}`;
+        if (!force && key === this._calendarKey) return;
+        this._calendarKey = key;
+        const month = calendarMonth(view.year, view.month, firstDay, todayISO);
+        const title = new Date(view.year, view.month, 1)
+            .toLocaleDateString([], {month: 'long', year: 'numeric'});
+        setText(this.calendarMonthButton?._notchLabel, title);
+        rotatedWeekdays(firstDay).forEach((weekday, i) => {
+            // 2024-01-07 was a Sunday; offset from it by the weekday number.
+            const name = new Date(2024, 0, 7 + weekday).toLocaleDateString([], {weekday: 'narrow'});
+            setText(this._calWeekdayLabels[i], name);
+        });
+        this.calendarWeeks.destroy_all_children();
+        for (const week of month.weeks) {
+            const row = box(false, 'notch-calendar-week', 2);
+            row.x_align = Clutter.ActorAlign.CENTER;
+            for (const cell of week) {
+                const style = ['notch-cal-day', cell.inMonth ? '' : 'notch-cal-other',
+                    cell.isToday ? 'notch-cal-today' : ''].filter(Boolean).join(' ');
+                const dayCell = label(String(cell.day), style);
+                dayCell.set_size(30, 19);
+                if (cell.isToday) {
+                    const [y, m, d] = cell.iso.split('-').map(Number);
+                    dayCell.accessible_name = new Date(y, m - 1, d)
+                        .toLocaleDateString([], {weekday: 'long', month: 'long', day: 'numeric'});
+                }
+                row.add_child(dayCell);
+            }
+            this.calendarWeeks.add_child(row);
+        }
+    }
+
+    ensureCalendarEvents() {
+        if (this.dead || !this.settings.get_boolean('home-next-event')) return;
+        if (!this.calendarEvents)
+            this.calendarEvents = new CalendarEvents(this.directory, () => this.refreshNextEvent());
+        this.calendarEvents.ensure();
+    }
+
+    refreshNextEvent() {
+        if (this.dead || !this.homeNextEvent) return;
+        let text = '';
+        if (this.settings.get_boolean('home-next-event')) {
+            // Deliberately no ensure() here: the calendar source is created
+            // lazily when Home is shown, not on every clock tick or enable.
+            const event = this.calendarEvents?.getNext() ?? null;
+            if (event) text = this._formatNextEvent(event);
+        }
+        setText(this.homeNextEvent, text);
+        this.homeNextEvent.visible = !!text;
+    }
+
+    _formatNextEvent(event) {
+        const summary = plainText(event.summary) || 'Event';
+        const start = new Date(event.start * 1000);
+        const end = new Date(event.end * 1000);
+        const now = new Date();
+        const timeOf = date => date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+        if (event.end * 1000 <= now.getTime()) return '';
+        if (start.getTime() <= now.getTime())
+            return `${summary} · ends ${timeOf(end)}`;
+        const startDay = isoDay(start.getFullYear(), start.getMonth(), start.getDate());
+        if (startDay === isoDay(now.getFullYear(), now.getMonth(), now.getDate()))
+            return `${summary} · ${timeOf(start)}`;
+        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+        if (startDay === isoDay(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate()))
+            return `${summary} · Tomorrow ${timeOf(start)}`;
+        return `${summary} · ${start.toLocaleDateString([], {weekday: 'short'})} ${timeOf(start)}`;
     }
 
     buildNotifications() {
@@ -582,26 +746,85 @@ export class NotchView {
         setText(this.summaryClock, this.settings.get_boolean('idle-clock') ? time : '');
         setText(this.homeClock, time);
         setText(this.homeDate, now.toLocaleDateString([], {weekday: 'long', month: 'long', day: 'numeric'}));
+        this.updateCalendar();
+        this.refreshNextEvent();
         this.updateSummary();
     }
 
     updateSummary() {
         if (this.dead || !this.summaryClock) return;
         this.summaryClock.visible = this.settings.get_boolean('idle-clock');
+        this.updateWings();
+    }
+
+    updateWings() {
+        if (this.dead || !this.wingLeft || !this._wingRightBox) return;
+        const wings = closedWings({
+            idleClock: this.settings.get_boolean('idle-clock'),
+            dnd: this.presence?.dnd ?? false,
+            vpn: this.presence?.vpn ?? false,
+            battery: this.diagnostics?.battery ?? null,
+        });
+        const signature = JSON.stringify(wings);
+        if (signature === this._wingSignature) return;
+        this._wingSignature = signature;
+        this._currentWings = wings;
+        this._renderWing(this.wingLeft, wings.left);
+        this._renderWing(this._wingRightBox, wings.right);
+    }
+
+    _renderWing(container, items) {
+        container.destroy_all_children();
+        for (const item of items) {
+            if (item.icon) {
+                const iconWidget = icon(item.icon, 14);
+                iconWidget.accessible_name = item.label;
+                container.add_child(iconWidget);
+            }
+            if (item.text) {
+                const textWidget = label(item.text, 'notch-wing-text');
+                textWidget.accessible_name = item.label;
+                container.add_child(textWidget);
+            }
+        }
     }
 
     showChargingBadge(battery) {
+        const pct = Number.isFinite(battery?.percent) ? ` · ${Math.round(battery.percent)}%` : '';
+        this.showClosedBadge({iconName: 'battery-charging-symbolic', warn: false,
+            text: `Charging${pct}`, accessibleName: `Charging started${pct}`});
+    }
+
+    showBatteryCue(kind, battery) {
+        const pct = Number.isFinite(battery?.percent) ? ` · ${Math.round(battery.percent)}%` : '';
+        if (kind === 'charge-complete') {
+            this.showClosedBadge({iconName: '', warn: false,
+                text: 'Charge complete', accessibleName: 'Battery fully charged'});
+        } else if (kind === 'low-battery') {
+            this.showClosedBadge({iconName: '', warn: true,
+                text: `Low battery${pct}`, accessibleName: `Low battery${pct}`});
+        }
+    }
+
+    showClosedBadge({iconName = '', warn = false, text = '', accessibleName = ''} = {}) {
         if (this.dead || !this.chargeBadge || !this.allowed || this.mode !== 'closed') return;
         this.clearTimer('chargeBadgeTimer');
-        const pct = Number.isFinite(battery?.percent) ? ` · ${Math.round(battery.percent)}%` : '';
-        setText(this.chargeBadgeLabel, `Charging${pct}`);
+        if (iconName) {
+            setIconSource(this.chargeBadgeIcon, null, iconName);
+            this.chargeBadgeIcon.visible = true;
+        } else {
+            this.chargeBadgeIcon.visible = false;
+        }
+        setText(this.chargeBadgeLabel, text);
+        if (warn) this.chargeBadgeLabel.add_style_class_name('notch-charge-label-warn');
+        else this.chargeBadgeLabel.remove_style_class_name('notch-charge-label-warn');
         this.chargeBadge.visible = true;
         this.chargeBadge.remove_all_transitions();
         this.chargeBadge.opacity = 0;
         this.chargeBadge.set_scale(0.92, 0.92);
         this.chargeBadge.ease({opacity: 255, scale_x: 1, scale_y: 1,
             duration: this.motionDuration(140), mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
-        this.chargeBadge.accessible_name = `Charging started${pct}`;
+        this.chargeBadge.accessible_name = accessibleName;
         this.pill.remove_all_transitions();
         this.pill.ease({opacity: 0, duration: this.motionDuration(100), mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         // Total visible time: 140ms in + 1500ms hold + 120ms out = 1760ms < 2s.
@@ -657,6 +880,11 @@ export class NotchView {
             if (tab._notchIcon) tab._notchIcon.opacity = active ? 255 : 150;
         }
         this.diagnostics.setActive(id === 'system' && this.expanded && this.allowed);
+        if (id === 'home') {
+            this.updateCalendar();
+            if (this.expanded) this.ensureCalendarEvents();
+            this.refreshNextEvent();
+        }
         if (id === 'notifications') this.updateNotifications();
         if (id === 'system') this.updateSystem();
         if (animate && this.expanded) this.relayout('resize');
@@ -775,6 +1003,12 @@ export class NotchView {
             setBoxOrientation(this.actionsRow, layout.narrow);
             this.actionsRow.x_align = Clutter.ActorAlign.CENTER;
             for (const {widget} of this.actionButtons ?? []) widget.x_expand = layout.narrow;
+        }
+        if (this.calendarBox) {
+            // Never clip the calendar: hide it when the reserved page height
+            // (scaled up for larger text) cannot fit clock plus calendar.
+            this.calendarBox.visible = this.settings.get_boolean('home-calendar') &&
+                layout.pageHeight >= 270 * (layout.textScale || 1);
         }
         const signature = `${layout.header}|${layout.compact}|${layout.narrow}|${layout.columns}|${this.tab}|${this.mode}`;
         if (signature !== this._adaptSignature) {
@@ -990,6 +1224,21 @@ export class NotchView {
             this.updateClock();
             this.updateSummary();
         }
+        if (key === 'home-calendar') this.updateCalendar(true);
+        if (key === 'home-next-event') {
+            if (this.settings.get_boolean('home-next-event')) {
+                this.ensureCalendarEvents();
+            } else {
+                this.calendarEvents?.destroy();
+                this.calendarEvents = null;
+            }
+            this.refreshNextEvent();
+        }
+        if (key === 'closed-status-wings') {
+            this.presence?.setEnabled(this.settings.get_boolean('closed-status-wings'));
+            this._wingSignature = '';
+            this.updateWings();
+        }
         if (key === 'opacity' && this.surface)
             this.surface.opacity = Math.round(this.settings.get_double('opacity') * 255);
         this.options = this.readOptions();
@@ -1122,6 +1371,9 @@ export class NotchView {
             batteryAvailable: !!this.diagnostics?.battery?.available,
             notificationCount: countNotifications(Main.messageTray.getSources()),
             activeNotification: !!this.notifications?.active,
+            homeCalendar: this.settings.get_boolean('home-calendar'),
+            closedWings: [...(this._currentWings?.left ?? []),
+                ...(this._currentWings?.right ?? [])].map(wing => wing.id),
         });
     }
 
@@ -1157,6 +1409,10 @@ export class NotchView {
         global.display.disconnectObject(this);
         this.diagnostics?.destroy();
         this.actions?.destroy();
+        this.presence?.destroy();
+        this.calendarEvents?.destroy();
+        this.calendarEvents = null;
+        this.calendarSettings?.disconnectObject(this);
         if (this.reserve) Main.layoutManager.removeChrome(this.reserve);
         this.reserve?.destroy();
         if (this.actor) {
